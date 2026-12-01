@@ -1,0 +1,24 @@
+defaults:
+  detect_fps: 5
+  reconnect_delay_sec: 5
+  min_plate_confidence: 0.45
+
+cameras:
+  - id: cam_gate_in
+    name: "Main Gate - Entrance"
+    enabled: true
+    # ใช้งานจริงเปลี่ยนเป็น rtsp://user:pass@192.168.1.100:554/stream1
+    # ช่วงทดสอบสามารถชี้ไปที่ไฟล์วิดีโอจำลองในโฟลเดอร์ data ได้
+    source: "/app/data/sample_gate.mp4"
+    detect_fps: 5
+    # พิกัดกรอบ ROI แบบสัดส่วน 0.0 - 1.0 (ซ้ายบน -> ขวาบน -> ขวาล่าง -> ซ้ายล่าง)
+    roi:
+      - [0.10, 0.30]
+      - [0.90, 0.30]
+      - [0.95, 0.95]
+      - [0.05, 0.95]
+    # เส้นนับทิศทางรถเข้า-ออก (จุดเริ่มต้น [x1, y1] -> จุดสิ้นสุด [x2, y2])
+    tripwire:
+      start: [0.15, 0.65]
+      end: [0.85, 0.65]
+      direction: "in"

@@ -1,0 +1,129 @@
+services:
+  # --- Infrastructure ---
+  redis:
+    image: redis:7-alpine
+    container_name: alpr_redis
+    restart: unless-stopped
+    command: redis-server --maxmemory 512mb --maxmemory-policy allkeys-lru
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    networks:
+      - alpr_net
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: alpr_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      TZ: ${TZ:-Asia/Bangkok}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+      - ./config/postgres:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - alpr_net
+
+  # --- Application Services ---
+  ingest:
+    build:
+      context: .
+      dockerfile: services/ingest/Dockerfile
+    container_name: alpr_ingest
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      REDIS_URL: redis://redis:6379/0
+    volumes:
+      - ./config/cameras.yaml:/app/config/cameras.yaml:ro
+      - ./data:/app/data
+    depends_on:
+      redis:
+        condition: service_healthy
+    networks:
+      - alpr_net
+
+  detector:
+    build:
+      context: .
+      dockerfile: services/detector/Dockerfile
+    container_name: alpr_detector
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      OMP_NUM_THREADS: ${CPU_THREADS_PER_WORKER:-2}
+      ORT_INTRA_OP_NUM_THREADS: ${CPU_THREADS_PER_WORKER:-2}
+    volumes:
+      - ./config/cameras.yaml:/app/config/cameras.yaml:ro
+      - ./models/detector:/app/models/detector:ro
+      - ./data/snapshots:/app/data/snapshots
+    depends_on:
+      redis:
+        condition: service_healthy
+    networks:
+      - alpr_net
+
+  ocr:
+    build:
+      context: .
+      dockerfile: services/ocr/Dockerfile
+    container_name: alpr_ocr
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      OMP_NUM_THREADS: ${CPU_THREADS_PER_WORKER:-2}
+    volumes:
+      - ./models/ocr:/app/models/ocr:ro
+      - ./data/snapshots:/app/data/snapshots:ro
+    depends_on:
+      redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    networks:
+      - alpr_net
+
+  api:
+    build:
+      context: .
+      dockerfile: services/api/Dockerfile
+    container_name: alpr_api
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+    ports:
+      - "${API_PORT:-8000}:8000"
+    volumes:
+      - ./data/snapshots:/app/data/snapshots:ro
+    depends_on:
+      redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    networks:
+      - alpr_net
+
+networks:
+  alpr_net:
+    driver: bridge
+
+volumes:
+  pg_data:
