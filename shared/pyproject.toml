@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "alpr-shared"
+version = "0.1.0"
+description = "Shared schemas, Redis stream helpers, and config loader for ALPR CPU stack"
+requires-python = ">=3.10"
+dependencies = [
+    "pydantic>=2.7.0",
+    "redis>=5.0.0",
+    "PyYAML>=6.0.1",
+]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["alpr_shared*"]
