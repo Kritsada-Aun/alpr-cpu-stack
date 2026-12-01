@@ -1,0 +1,28 @@
+# 1. ความลับและรหัสผ่าน (ห้ามหลุดขึ้น Git เด็ดขาด)
+.env
+*.pem
+*.key
+
+# 2. ข้อมูลภาพและฐานข้อมูลที่เกิดตอนรันจริง (Runtime Data)
+data/
+*.jpg
+*.jpeg
+*.png
+*.mp4
+
+# 3. ไฟล์โมเดล AI ขนาดใหญ่ (เก็บใน Git ไม่ได้เพราะไฟล์หนักมาก)
+*.onnx
+*.pt
+*.pth
+*.engine
+*.bin
+*.xml
+
+# 4. ไฟล์ขยะของ Python, Docker และ OS
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.DS_Store
+Thumbs.db
+.vscode/
