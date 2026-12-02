@@ -24,6 +24,7 @@ class OnnxPlateDetector(BaseDetector):
         )
         inp = self.session.get_inputs()[0]
         self.input_name = inp.name
+        self.input_type = inp.type
         shape = inp.shape
         self.input_h = int(shape[2]) if isinstance(shape[2], int) else 640
         self.input_w = int(shape[3]) if isinstance(shape[3], int) else 640
@@ -46,20 +47,37 @@ class OnnxPlateDetector(BaseDetector):
         orig_h, orig_w = frame.shape[:2]
         padded, scale, (pad_w, pad_h) = self._letterbox(frame)
 
-        blob = cv2.cvtColor(padded, cv2.COLOR_BGR2RGB).astype(np.float32) / 255.0
-        blob = np.transpose(blob, (2, 0, 1))[np.newaxis, ...]
+        rgb = cv2.cvtColor(padded, cv2.COLOR_BGR2RGB)
+        if "uint8" in self.input_type:
+            blob = np.transpose(rgb, (2, 0, 1))[np.newaxis, ...].astype(np.uint8)
+        else:
+            blob = rgb.astype(np.float32) / 255.0
+            blob = np.transpose(blob, (2, 0, 1))[np.newaxis, ...]
 
         outputs = self.session.run(None, {self.input_name: blob})
-        pred = np.squeeze(outputs[0])
-        if pred.ndim != 2:
+        pred = np.asarray(outputs[0])
+        if pred.ndim == 3 and pred.shape[0] == 1:
+            pred = pred[0]
+        if pred.size == 0 or pred.ndim != 2:
             return []
 
-        boxes_xywh: list[list[int]] = []
-        scores: list[float] = []
-
-        # รูปแบบ End-to-End NMS-Free: [N, 6] -> x1, y1, x2, y2, score, cls
-        if pred.shape[1] == 6 and pred.shape[0] > 6:
+        # รูปแบบ 1: End-to-End 7 คอลัมน์ [batch_id, x1, y1, x2, y2, class_id, score]
+        if pred.shape[1] == 7:
             results: list[Detection] = []
+            for row in pred:
+                conf = float(row[6])
+                if conf < conf_threshold:
+                    continue
+                x1, y1, x2, y2 = self._rescale_box(
+                    row[1], row[2], row[3], row[4], scale, pad_w, pad_h, orig_w, orig_h
+                )
+                if x2 > x1 and y2 > y1:
+                    results.append(Detection(bbox=(x1, y1, x2, y2), confidence=conf))
+            return results
+
+        # รูปแบบ 2: End-to-End 6 คอลัมน์ [x1, y1, x2, y2, score, class_id]
+        if pred.shape[1] == 6 and pred.shape[0] != 6:
+            results = []
             for row in pred:
                 conf = float(row[4])
                 if conf < conf_threshold:
@@ -71,10 +89,12 @@ class OnnxPlateDetector(BaseDetector):
                     results.append(Detection(bbox=(x1, y1, x2, y2), confidence=conf))
             return results
 
-        # รูปแบบมาตรฐาน YOLOv8/v11: [4+nc, N] -> transpose เป็น [N, 4+nc]
+        # รูปแบบ 3: มาตรฐาน YOLOv8/v11 [4+nc, N]
         if pred.shape[0] < pred.shape[1]:
             pred = pred.T
 
+        boxes_xywh: list[list[int]] = []
+        scores: list[float] = []
         for row in pred:
             class_scores = row[4:]
             conf = float(np.max(class_scores))
